@@ -1,0 +1,31 @@
+diff --git a/src/java.base/share/native/libjava/NativeLibraries.c b/src/java.base/share/native/libjava/NativeLibraries.c
+index 71b8b8cac..22adb930c 100644
+--- a/src/java.base/share/native/libjava/NativeLibraries.c
++++ b/src/java.base/share/native/libjava/NativeLibraries.c
+@@ -35,0 +36,11 @@
++#ifdef __PROSPERO__
++// Only transient library and JNI entry-point names use native scratch.
++extern void *JVM_PS5AllocateNativeScratch(size_t size);
++extern void JVM_PS5ReleaseNativeScratch(void *buffer);
++#define NATIVE_NAME_ALLOCATE JVM_PS5AllocateNativeScratch
++#define NATIVE_NAME_RELEASE JVM_PS5ReleaseNativeScratch
++#else
++#define NATIVE_NAME_ALLOCATE malloc
++#define NATIVE_NAME_RELEASE free
++#endif
++
+@@ -92 +103 @@ static void *findJniFunction(JNIEnv *env, void *handle,
+-        jniFunctionName = malloc(len);
++        jniFunctionName = NATIVE_NAME_ALLOCATE(len);
+@@ -99 +110 @@ static void *findJniFunction(JNIEnv *env, void *handle,
+-        free(jniFunctionName);
++        NATIVE_NAME_RELEASE(jniFunctionName);
+@@ -283 +294 @@ Java_jdk_internal_loader_NativeLibraries_findBuiltinLib
+-    libName = malloc(len + 1); //+1 for null if prefix+suffix == 0
++    libName = NATIVE_NAME_ALLOCATE(len + 1); //+1 for null if prefix+suffix == 0
+@@ -301 +312 @@ Java_jdk_internal_loader_NativeLibraries_findBuiltinLib
+-        free(libName);
++        NATIVE_NAME_RELEASE(libName);
+@@ -304 +315 @@ Java_jdk_internal_loader_NativeLibraries_findBuiltinLib
+-    free(libName);
++    NATIVE_NAME_RELEASE(libName);

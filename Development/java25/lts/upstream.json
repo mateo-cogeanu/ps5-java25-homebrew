@@ -23,6 +23,7 @@
       "jvmVariant": "server",
       "console": "Not tested; platform services and consumer integration pending",
       "patchedFilesSha256": {
+        "src/java.base/share/native/libjava/NativeLibraries.c": "c306ab0eb379522d67e69c89fd547b8657bd0f6a3e6d795cc54116c4d49828ab",
         "make/autoconf/basic.m4": "f97b8e35e9e050c8080fbba878dd9f74430fcae53156a8397a49e14b606ea043",
         "make/autoconf/libraries.m4": "e78d03a62b8dc11f7bf9ceb0e0c5b957368ad2258f402bb771357c9b65ae68b8",
         "make/autoconf/spec.gmk.in": "69498c671e8742ac46f5bb24edcca918d6aabefb7ca1fde5aecbdac820c45bca",
