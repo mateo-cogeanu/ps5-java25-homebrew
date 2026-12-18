@@ -31,12 +31,12 @@ def main():
     p.add_argument('--staged-constructors', action='append', default=[], metavar='NAME=SECTION')
     p.add_argument('--thread-atexit-provider')
     p.add_argument('--compiler-tls', action='store_true',
-                   help='Use the scoped SDK compiler-TLS adapter for a Java 17 consumer')
+                   help='Use the scoped SDK compiler-TLS adapter for a Java 17 or 21 consumer')
     a = p.parse_args()
     if (a.import_stub or a.staged_constructors or a.thread_atexit_provider) and not a.probe_dir:
         p.error('Custom native link inputs require an explicit consumer probe')
-    if a.compiler_tls and (a.major != 17 or not a.probe_dir):
-        p.error('--compiler-tls requires an explicit Java 17 consumer probe')
+    if a.compiler_tls and not a.probe_dir:
+        p.error('--compiler-tls requires an explicit Java 17 or 21 consumer probe')
     identifier = r'[A-Za-z_][A-Za-z0-9_]*'
     if a.thread_atexit_provider and not re.fullmatch(identifier, a.thread_atexit_provider):
         p.error('Invalid thread destructor provider symbol')
@@ -111,6 +111,8 @@ def main():
     subprocess.run([str(tool(llvm, 'llvm-ar')), 'd', str(libc), 'mman.o'], check=True)
     compiler_tls = []
     if a.compiler_tls:
+        # The existing java17 switch selects the LTS heap ABI. Each build uses
+        # only its own pinned HotSpot headers, including the Java 21 port.
         backend = stage_compiler_tls(ROOT, work, llvm / 'bin', sdk, libc, source / 'src/hotspot/share',
                                      java17=True)
         compiler_tls = [str(backend), '--wrap=pthread_create', '--wrap=pthread_join']

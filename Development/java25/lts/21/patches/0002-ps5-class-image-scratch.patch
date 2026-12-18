@@ -1,0 +1,315 @@
+--- /dev/null
++++ b/src/hotspot/share/runtime/ps5NativeHeap.hpp
+@@ -0,0 +1,151 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef SHARE_RUNTIME_PS5NATIVEHEAP_HPP
++#define SHARE_RUNTIME_PS5NATIVEHEAP_HPP
++#ifdef __PROSPERO__
++#include <stddef.h>
++#include <stdint.h>
++#include <errno.h>
++#include <sys/mman.h>
++#include <unistd.h>
++#include <string.h>
++#include <stdlib.h>
++#include "runtime/ps5LtsBootstrap.hpp"
++
++// Raw storage below NMT. All os:: and NMT-preinit raw allocations use the same
++// prefix, so blocks remain compatible across the NMT initialization boundary.
++namespace ps5_native_heap {
++struct Slab;
++union Header {
++  struct { size_t size, mapped; Slab* slab; } block;
++  Header* next;
++  max_align_t alignment;
++};
++struct alignas(max_align_t) Slab {
++  Slab* next;
++  Header* available;
++  size_t mapped, stride, live;
++  unsigned index;
++};
++inline Slab** classes() { static Slab* heads[8] = {}; return heads; }
++inline unsigned* mutex_word() { static unsigned lock = 0; return &lock; }
++inline void lock() {
++  while (__atomic_exchange_n(mutex_word(), 1u, __ATOMIC_ACQUIRE)) {
++    while (__atomic_load_n(mutex_word(), __ATOMIC_RELAXED)) {
++#if defined(__x86_64__)
++      __asm__ volatile("pause");
++#elif defined(__aarch64__)
++      __asm__ volatile("yield");
++#endif
++    }
++  }
++}
++inline void unlock() { __atomic_store_n(mutex_word(), 0u, __ATOMIC_RELEASE); }
++inline bool rounded(size_t size, size_t* result) {
++  long page = sysconf(_SC_PAGESIZE);
++  if (page <= 0 || size > SIZE_MAX - ((size_t)page - 1)) return false;
++  *result = ((size + (size_t)page - 1) / (size_t)page) * (size_t)page;
++  return true;
++}
++inline void* map_pages(size_t bytes) {
++  return mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
++}
++inline void note(const char* label, size_t requested, size_t mapped, int error) {
++  static unsigned records;
++  if (__atomic_fetch_add(&records, 1u, __ATOMIC_RELAXED) >= 32) return;
++  ps5_lts_trace_number(label, requested);
++  ps5_lts_trace_number("Native heap mapped bytes=", mapped);
++  ps5_lts_trace_number("Native heap map errno=", static_cast<uint64_t>(error));
++}
++inline void* allocate(size_t size) {
++  int saved_errno = errno;
++  size = size == 0 ? 1 : size;
++  if (size > SIZE_MAX - sizeof(Header)) { errno = ENOMEM; return nullptr; }
++  Header* header = (Header*)::malloc(sizeof(Header) + size);
++  if (header != nullptr) {
++    header->block = {size, 0, nullptr}; errno = saved_errno; return header + 1;
++  }
++  if (size > 4096) {
++    size_t mapped;
++    if (!rounded(sizeof(Header) + size, &mapped)) { errno = ENOMEM; return nullptr; }
++    void* memory = map_pages(mapped); int error = memory == MAP_FAILED ? errno : 0;
++    note("PS5 native heap pages: requested=", size, mapped, error);
++    if (memory == MAP_FAILED) { errno = error; return nullptr; }
++    header = (Header*)memory; header->block = {size, mapped, nullptr};
++  } else {
++    unsigned index = 0; size_t capacity = 32;
++    while (capacity < size) { ++index; capacity *= 2; }
++    const size_t stride = sizeof(Header) + capacity;
++    bool created = false; size_t mapped = 0; int error = 0;
++    lock();
++    Slab* slab = classes()[index];
++    while (slab && !slab->available) slab = slab->next;
++    if (!slab) {
++      if (rounded(65536, &mapped)) {
++        void* memory = map_pages(mapped);
++        if (memory == MAP_FAILED) error = errno;
++        else {
++          slab = (Slab*)memory;
++          slab->next = classes()[index]; slab->available = nullptr;
++          slab->mapped = mapped; slab->stride = stride; slab->live = 0; slab->index = index;
++          const size_t count = (mapped - sizeof(Slab)) / stride;
++          for (size_t n = 0; n < count; ++n) {
++            Header* item = (Header*)((char*)memory + sizeof(Slab) + n * stride);
++            item->next = slab->available; slab->available = item;
++          }
++          classes()[index] = slab; created = true;
++        }
++      } else error = ENOMEM;
++    }
++    if (slab) {
++      header = slab->available; slab->available = header->next; ++slab->live;
++      header->block = {size, 0, slab};
++    }
++    unlock();
++    // File IO/diagnostics must never run while holding the allocator lock.
++    if (created || !slab) note("PS5 native heap slab: requested=", size, mapped, error);
++    if (!slab) { errno = error; return nullptr; }
++  }
++  errno = saved_errno; return header + 1;
++}
++inline void release(void* memory) {
++  if (!memory) return;
++  int saved_errno = errno;
++  Header* header = (Header*)memory - 1;
++  Slab* slab = header->block.slab;
++  if (slab) {
++    lock();
++    header->next = slab->available; slab->available = header; --slab->live;
++    size_t mapped = 0;
++    if (!slab->live) {
++      Slab** link = &classes()[slab->index];
++      while (*link != slab) link = &(*link)->next;
++      *link = slab->next; mapped = slab->mapped;
++    }
++    unlock();
++    if (mapped) munmap(slab, mapped);
++  } else if (header->block.mapped) munmap(header, header->block.mapped);
++  else ::free(header);
++  errno = saved_errno;
++}
++inline void* reallocate(void* memory, size_t size) {
++  if (!memory) return allocate(size);
++  size = size == 0 ? 1 : size;
++  if (size > SIZE_MAX - sizeof(Header)) { errno = ENOMEM; return nullptr; }
++  Header* header = (Header*)memory - 1;
++  const size_t old_size = header->block.size;
++  if (size <= old_size) { header->block.size = size; return memory; }
++  int saved_errno = errno;
++  if (!header->block.slab && !header->block.mapped) {
++    Header* resized = (Header*)::realloc(header, sizeof(Header) + size);
++    if (resized) { resized->block = {size, 0, nullptr}; errno = saved_errno; return resized + 1; }
++  }
++  void* replacement = allocate(size);
++  if (!replacement) return nullptr; // Original bytes and ownership are intact.
++  ::memcpy(replacement, memory, old_size);
++  release(memory); errno = saved_errno; return replacement;
++}
++static_assert(sizeof(Header) % alignof(max_align_t) == 0, "payload alignment");
++static_assert(sizeof(Slab) % alignof(max_align_t) == 0, "slab payload alignment");
++}
++#endif // __PROSPERO__
++#endif
+--- /dev/null
++++ b/src/java.base/share/native/libjimage/ps5ImageArray.hpp
+@@ -0,0 +1,28 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef PS5_IMAGE_ARRAY_HPP
++#define PS5_IMAGE_ARRAY_HPP
++
++#ifdef __PROSPERO__
++#include <stddef.h>
++extern "C" void* JVM_PS5AllocateNativeScratch(size_t size);
++extern "C" void JVM_PS5ReleaseNativeScratch(void* buffer);
++
++template <typename T>
++T* jimage_new_array(size_t count) {
++    if (count <= static_cast<size_t>(-1) / sizeof(T)) {
++        if (void* buffer = JVM_PS5AllocateNativeScratch(count * sizeof(T))) {
++            return static_cast<T*>(buffer);
++        }
++    }
++    // Preserve the resident no-exceptions allocation failure contract.
++    __builtin_trap();
++}
++
++#define JIMAGE_NEW_ARRAY(type, count) jimage_new_array<type>(count)
++#define JIMAGE_DELETE_ARRAY(buffer) JVM_PS5ReleaseNativeScratch(buffer)
++#else
++#define JIMAGE_NEW_ARRAY(type, count) new type[count]
++#define JIMAGE_DELETE_ARRAY(buffer) delete[] buffer
++#endif
++
++#endif
+--- a/src/hotspot/share/runtime/ps5LtsBootstrap.hpp
++++ b/src/hotspot/share/runtime/ps5LtsBootstrap.hpp
+@@ -3,0 +4 @@
++#include <stdint.h>
+@@ -25,0 +27,8 @@
++inline void ps5_lts_trace_number(const char* label, uint64_t value) {
++ char text[96];size_t n=0;
++ while(*label&&n<64)text[n++]=*label++;
++ text[n++]='0';text[n++]='x';const char hex[]="0123456789abcdef";
++ for(int shift=60;shift>=0;shift-=4)text[n++]=hex[(value>>shift)&15];
++ text[n]=0;ps5_lts_trace(text);
++}
++
+--- a/src/hotspot/share/runtime/os.cpp
++++ b/src/hotspot/share/runtime/os.cpp
+@@ -614,0 +615,12 @@
++#ifdef __PROSPERO__
++#include "runtime/ps5NativeHeap.hpp"
++// Callers own these buffers and release them through the paired entry.
++extern "C" __attribute__((visibility("default"))) void* JVM_PS5AllocateNativeScratch(size_t size) {
++  return ps5_native_heap::allocate(size);
++}
++
++extern "C" __attribute__((visibility("default"))) void JVM_PS5ReleaseNativeScratch(void* buffer) {
++  ps5_native_heap::release(buffer);
++}
++#endif
++
+--- a/make/hotspot/lib/JvmMapfile.gmk
++++ b/make/hotspot/lib/JvmMapfile.gmk
+@@ -34,0 +35,4 @@
++endif
++
++ifeq ($(PS5_BOOTSTRAP), yes)
++  SYMBOLS_SRC += $(TOPDIR)/make/data/hotspot-symbols/symbols-ps5-bootstrap
+--- /dev/null
++++ b/make/data/hotspot-symbols/symbols-ps5-bootstrap
+@@ -0,0 +1,2 @@
++JVM_PS5AllocateNativeScratch
++JVM_PS5ReleaseNativeScratch
+--- a/src/java.base/share/native/libjimage/imageFile.cpp
++++ b/src/java.base/share/native/libjimage/imageFile.cpp
+@@ -40,0 +41 @@
++#include "ps5ImageArray.hpp"
+@@ -165 +166 @@
+-    char* replaced = new char[(int) strlen(package_name) + 1];
++    char* replaced = JIMAGE_NEW_ARRAY(char, (int) strlen(package_name) + 1);
+@@ -175 +176 @@
+-    char* path = new char[(int) strlen(radical) + (int) strlen(package_name) + 1];
++    char* path = JIMAGE_NEW_ARRAY(char, (int) strlen(radical) + (int) strlen(package_name) + 1);
+@@ -179 +180 @@
+-    delete[] replaced;
++    JIMAGE_DELETE_ARRAY(replaced);
+@@ -184 +185 @@
+-    delete[] path;
++    JIMAGE_DELETE_ARRAY(path);
+@@ -191 +192 @@
+-    u1* content = new u1[size];
++    u1* content = JIMAGE_NEW_ARRAY(u1, size);
+@@ -206 +207 @@
+-    delete[] content;
++    JIMAGE_DELETE_ARRAY(content);
+@@ -347 +348 @@
+-    _name = new char[len];
++    _name = JIMAGE_NEW_ARRAY(char, len);
+@@ -362 +363 @@
+-        delete[] _name;
++        JIMAGE_DELETE_ARRAY(_name);
+@@ -547 +548 @@
+-            compressed_data = new u1[(size_t)compressed_size];
++            compressed_data = JIMAGE_NEW_ARRAY(u1, (size_t)compressed_size);
+@@ -562 +563 @@
+-                delete[] compressed_data;
++                JIMAGE_DELETE_ARRAY(compressed_data);
+--- a/src/java.base/share/native/libjimage/imageDecompressor.cpp
++++ b/src/java.base/share/native/libjimage/imageDecompressor.cpp
+@@ -32,0 +33 @@
++#include "ps5ImageArray.hpp"
+@@ -82 +83 @@
+-        _decompressors = new ImageDecompressor*[_decompressors_num];
++        _decompressors = JIMAGE_NEW_ARRAY(ImageDecompressor*, _decompressors_num);
+@@ -89 +90 @@
+-    delete[] _decompressors;
++    JIMAGE_DELETE_ARRAY(_decompressors);
+@@ -161 +162 @@
+-            decompressed_resource = new u1[(size_t) _header._uncompressed_size];
++            decompressed_resource = JIMAGE_NEW_ARRAY(u1, (size_t) _header._uncompressed_size);
+@@ -172 +173 @@
+-                delete[] compressed_resource_base;
++                JIMAGE_DELETE_ARRAY(compressed_resource_base);
+@@ -178 +179 @@
+-    delete[] decompressed_resource;
++    JIMAGE_DELETE_ARRAY(decompressed_resource);
+@@ -271 +272 @@
+-                                char* fullpkg = new char[len];
++                                char* fullpkg = JIMAGE_NEW_ARRAY(char, len);
+@@ -278 +279 @@
+-                                delete[] pkg_base;
++                                JIMAGE_DELETE_ARRAY(pkg_base);
+--- a/src/java.base/share/native/libzip/zip_util.c
++++ b/src/java.base/share/native/libzip/zip_util.c
+@@ -1507,0 +1508,23 @@
++#ifdef __PROSPERO__
++extern void *JVM_PS5AllocateNativeScratch(size_t size);
++extern void JVM_PS5ReleaseNativeScratch(void *buffer);
++
++static voidpf ps5_jimage_zalloc(voidpf opaque, uInt count, uInt size) {
++    (void)opaque;
++    if (size != 0 && (size_t)count > (size_t)-1 / size) {
++        return NULL;
++    }
++    size_t bytes = (size_t)count * size;
++    void *buffer = JVM_PS5AllocateNativeScratch(bytes);
++    if (buffer != NULL) {
++        memset(buffer, 0, bytes);
++    }
++    return buffer;
++}
++
++static void ps5_jimage_zfree(voidpf opaque, voidpf buffer) {
++    (void)opaque;
++    JVM_PS5ReleaseNativeScratch(buffer);
++}
++#endif
++
+@@ -1513,0 +1537,4 @@
++#ifdef __PROSPERO__
++    strm.zalloc = ps5_jimage_zalloc;
++    strm.zfree = ps5_jimage_zfree;
++#endif

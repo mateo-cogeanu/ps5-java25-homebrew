@@ -112,12 +112,20 @@
         "src/hotspot/share/classfile/classLoader.cpp": "bb7297f6fe57e14ec896528a65bc9529b531c3d4d9bc33bea29f1df94b63feb1",
         "src/hotspot/share/prims/jni.cpp": "7ff675ff437923e697b785b5c7769108e7393132dff5de120afc06d29d1c9818",
         "src/hotspot/share/runtime/arguments.cpp": "54abff481bbb17058ef7952c7c2c0174bdad32bbd88218b9dd7195d99ac92dce",
-        "src/hotspot/share/runtime/ps5LtsBootstrap.hpp": "148ae365c465effedfe30e07323dfb8abcce23c2b478872c8f679c67832e1a75",
+        "src/hotspot/share/runtime/ps5LtsBootstrap.hpp": "979f38a438f80c60dad3a5a6ef657ba8641a752d81f826f4a51a6328b6b31000",
         "src/hotspot/share/runtime/ps5SignalContext.hpp": "652cff823d69ed03a8b9d7caaeed6b969ff7b294cac8c0e8f51e258d63f61e0b",
         "src/java.base/unix/native/libjava/ProcessHandleImpl_unix.c": "32babd78ca771020e763ab72b2a756d413046ec8a89425739cc38be2bafb66bf",
         "src/java.base/unix/native/libjava/java_props_md.c": "0ebb2af9441a38707417ac37667a07bfd3f148b47ac33a68d9aea3f86b880b30",
         "src/java.base/unix/native/libjimage/osSupport_unix.cpp": "d1afa2b78ede3b9fc0d91a96aa3820304a542113df6db9dac93141eeebcecce8",
-        "src/java.base/unix/native/libnio/fs/UnixNativeDispatcher.c": "08124b4a7a33a7ffee904e64563d5353e29b16bd76889643db9cf597156c216a"
+        "src/java.base/unix/native/libnio/fs/UnixNativeDispatcher.c": "08124b4a7a33a7ffee904e64563d5353e29b16bd76889643db9cf597156c216a",
+        "src/hotspot/share/runtime/ps5NativeHeap.hpp": "affdb6d3201de3992391c701ef76df76d8f2b2496c42e79f545aa3e69599e764",
+        "src/java.base/share/native/libjimage/ps5ImageArray.hpp": "6290d2e36600c36cb43ac1faf41298aa771e78e5a60c50e59b10886ee673c2af",
+        "src/hotspot/share/runtime/os.cpp": "6b9f0db350f29d6895f573ebf9d29d383cc6df7b80180ac04264d8d4e72f2d40",
+        "make/hotspot/lib/JvmMapfile.gmk": "ce9094f50cdc61c69d96f1627a53109025d2244f463b079f285cbb3cd1e855b8",
+        "make/data/hotspot-symbols/symbols-ps5-bootstrap": "ba052ddda4b60f80ad22320f3dd69ca1c573c9d1462fad854d88cdc618c1cff0",
+        "src/java.base/share/native/libjimage/imageFile.cpp": "a73b6110fc41957dd1d7a968455e1d0fbbaebe041772ae2bcd962aa9abe13570",
+        "src/java.base/share/native/libjimage/imageDecompressor.cpp": "76752ea1cbe1654a854939e0a311685df944258f37701c3e1de70a1907f2095f",
+        "src/java.base/share/native/libzip/zip_util.c": "69466ed204e556f3706df72b92b4e81970689693fab44de8c377efb56047b328"
       }
     }
   }

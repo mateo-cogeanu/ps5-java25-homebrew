@@ -124,3 +124,17 @@ consumer-supplied probe directory. Current17target build/host/bootstrap/package
 checks pass; exact consumer PS5 execution remains pending. The frozen startup
 packages and default Java25 consumer are preserved. Native desktop support and
 playable game/shader/performance acceptance are not implied.
+
+## Java 21 class image buffers, 2026-12-18
+
+The Java 21 PS5 class-image reader now uses matching allocation and release calls for temporary arrays and zlib state. The same scratch allocator used by Java 17 first tries the standard heap. On refusal it uses pooled blocks for small requests and individual mappings for larger requests. The change is scoped to the image reader and decompression callbacks. It does not replace the process allocator. If all storage sources fail, zlib receives a null result. The array helper preserves the existing fatal allocation contract.
+
+Start from the pinned upstream tree or a clean cache. For a cache with just patch 0001, verify the existing pins against the previous checkout and apply only `java25/lts/21/patches/0002-ps5-class-image-scratch.patch` with `git apply --unidiff-zero` in the Java 21 source directory. The regular LTS tool checks the combined patch set and all resulting hashes. Rebuild HotSpot and java.base together.
+
+```sh
+python3 tools/test_java_lts.py
+python3 tools/test_java_lts_image_scratch.py --llvm-home "$LLVM_HOME"
+python3 tools/test_java_lts_compiler_tls.py --llvm-home "$LLVM_HOME"
+```
+
+These additional checks need both pinned, patched LTS source trees and the native SDK. The first new test exercises allocation fallback under concurrency, zlib round trips, complete refusal and cleanup with address and undefined behavior sanitizers. The second compiles the opt-in compiler thread-local storage adapter for each target using a private SDK archive copy. The Java 21 target VM and class library build passed the native audit. The updated runtime has no new console acceptance yet. The earlier standalone startup results apply to the preserved builds.
