@@ -27,6 +27,16 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def compile_unit(llvm, source, obj, include_dirs, env):
+    # A previous build can leave a different JDK's jni.h in WORK.
+    # The explicitly selected target headers must win over generated defaults.
+    run(llvm / "clang++", "-target", "x86_64-sie-ps5", "-fvisibility-nodllstorageclass=default", "-isysroot", SDK,
+        "-isystem", SDK / "target/include/c++/v1", "-isystem", SDK / "target/include", *[item for path in include_dirs for item in ("-I",path)],
+        "-I", ROOT / "native/renderer", "-I", WORK, "-I", ROOT / "src", "-I", ROOT / "native",
+        "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", "-fno-stack-protector", "-fno-plt", "-femulated-tls", "-fno-exceptions", "-fno-rtti",
+        "-ffunction-sections", "-fdata-sections", "-c", source, "-o", obj, env=env)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", default="native/main.cpp")
@@ -79,10 +89,7 @@ def main():
     objects = []
     for name, source in (("main", ROOT / args.source), ("renderer", ROOT / "native/renderer/demo_renderer.cpp"), ("crt", native / "app_crt.cpp"), ("cpp_runtime", native / "app_cpp_runtime.cpp")):
         obj = WORK / (name + ".o")
-        run(llvm / "clang++", "-target", "x86_64-sie-ps5", "-fvisibility-nodllstorageclass=default", "-isysroot", SDK,
-            "-isystem", SDK / "target/include/c++/v1", "-isystem", SDK / "target/include", "-I", ROOT / "native/renderer", "-I", WORK, "-I", ROOT / "src", "-I", ROOT / "native", *[item for path in args.include_dir for item in ("-I",path)],
-            "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", "-fno-stack-protector", "-fno-plt", "-femulated-tls", "-fno-exceptions", "-fno-rtti",
-            "-ffunction-sections", "-fdata-sections", "-c", source, "-o", obj, env=env)
+        compile_unit(llvm, source, obj, args.include_dir, env)
         objects.append(obj)
     pie, elf = WORK / "llvm-pie.elf", WORK / "eboot.elf"
     extras = ["@" + str(ROOT / args.extra_link_response)] if args.extra_link_response else []

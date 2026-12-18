@@ -3,6 +3,7 @@
 #include <jni.h>
 #include <cstddef>
 namespace ps5_lts_probe {
+static_assert(sizeof(JNINativeInterface_) == 235 * sizeof(void*), "Wrong LTS JNI table generation");
 inline jint JNICALL multiply(JNIEnv*, jclass, jint a, jint b) { return a * b; }
 // Returns zero on success, retaining the actual Java exception on failure.
 inline int run(JNIEnv*env, const unsigned char*bytes, size_t size,

@@ -138,3 +138,7 @@ python3 tools/test_java_lts_compiler_tls.py --llvm-home "$LLVM_HOME"
 ```
 
 These additional checks need both pinned, patched LTS source trees and the native SDK. The first new test exercises allocation fallback under concurrency, zlib round trips, complete refusal and cleanup with address and undefined behavior sanitizers. The second compiles the opt-in compiler thread-local storage adapter for each target using a private SDK archive copy. The Java 21 target VM and class library build passed the native audit. The updated runtime has no new console acceptance yet. The earlier standalone startup results apply to the preserved builds.
+
+## Selecting native JNI headers
+
+The native title builder searches explicit include directories before generated build files. A shared build directory may contain headers left by Java 25. Each LTS startup helper now also asserts its expected JNI interface width at compile time. Run `python3 tools/test_java_lts_headers.py --llvm-home "$LLVM_HOME"` with both target trees available. The test puts deliberately conflicting headers in a temporary build directory and compiles both startup helpers with the production compiler arguments.
