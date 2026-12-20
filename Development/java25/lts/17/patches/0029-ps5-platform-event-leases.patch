@@ -1,0 +1,38 @@
+diff --git a/src/hotspot/os/posix/os_posix.hpp b/src/hotspot/os/posix/os_posix.hpp
+--- a/src/hotspot/os/posix/os_posix.hpp
++++ b/src/hotspot/os/posix/os_posix.hpp
+@@ -148,4 +148,11 @@
+   volatile int _nParked;     // Indicates if associated thread is blocked: 0 or 1
++#ifdef __PROSPERO__
++  // ParkEvents are immortal and reused by HotSpot. Keep both leases for
++  // the event lifetime, including transfers between Java threads.
++  ps5_sync::MutexLease _mutex;
++  ps5_sync::CondLease _cond;
++#else
+   pthread_mutex_t _mutex[1]; // Native mutex for locking
+   pthread_cond_t  _cond[1];  // Native condition variable for blocking
++#endif
+   double postPad[2];
+diff --git a/src/hotspot/os/posix/os_posix.cpp b/src/hotspot/os/posix/os_posix.cpp
+--- a/src/hotspot/os/posix/os_posix.cpp
++++ b/src/hotspot/os/posix/os_posix.cpp
+@@ -1610,2 +1610,15 @@
+ os::PlatformEvent::PlatformEvent() {
++#ifdef __PROSPERO__
++  int status = _cond.init(_condAttr);
++  if (status != 0) {
++    ps5_lts_trace_number("SYNC: event condition init refused=", status);
++    fatal("PS5 PlatformEvent condition initialization failed (%d)", status);
++  }
++  status = _mutex.init(_mutexAttr);
++  if (status != 0) {
++    ps5_lts_trace_number("SYNC: event mutex init refused=", status);
++    _cond.destroy();
++    fatal("PS5 PlatformEvent mutex initialization failed (%d)", status);
++  }
++#else
+   int status = pthread_cond_init(_cond, _condAttr);
+@@ -1614,2 +1627,3 @@
+   assert_status(status == 0, status, "mutex_init");
++#endif
+   _event   = 0;
