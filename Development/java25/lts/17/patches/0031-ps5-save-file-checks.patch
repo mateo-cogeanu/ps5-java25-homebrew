@@ -1,0 +1,63 @@
+diff --git a/src/java.base/unix/native/libjava/UnixFileSystem_md.c b/src/java.base/unix/native/libjava/UnixFileSystem_md.c
+--- a/src/java.base/unix/native/libjava/UnixFileSystem_md.c
++++ b/src/java.base/unix/native/libjava/UnixFileSystem_md.c
+@@ -167,0 +168,16 @@
++#ifdef __PROSPERO__
++        // An existing stats file may be writable even when access is unavailable.
++        // Confirm by opening that regular file without creating or truncating it.
++        if (res == -1 && errno == EPERM && mode == W_OK) {
++            struct stat64 observed;
++            int fd;
++            RESTARTABLE(open(path, O_WRONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW), fd);
++            if (fd >= 0) {
++                int status;
++                RESTARTABLE(fstat(fd, &observed), status);
++                if (close(fd) == 0 && status == 0 && S_ISREG(observed.st_mode)) {
++                    res = 0;
++                }
++            }
++        }
++#endif
+diff --git a/src/java.base/unix/native/libjava/canonicalize_md.c b/src/java.base/unix/native/libjava/canonicalize_md.c
+--- a/src/java.base/unix/native/libjava/canonicalize_md.c
++++ b/src/java.base/unix/native/libjava/canonicalize_md.c
+@@ -41,0 +42,35 @@
++#ifdef __PROSPERO__
++#include <fcntl.h>
++#include <unistd.h>
++
++// File.mkdirs canonicalizes a missing descendant before creating its parents.
++// Verify each existing prefix without following links when realpath is denied.
++// Leave the missing suffix to the normal JDK parent walk.
++static char *ps5_save_realpath(const char *path, char *out) {
++    char *result = realpath(path, out);
++    if (result != NULL || errno != EPERM || strncmp(path, "/download0/", 11) != 0) {
++        return result;
++    }
++    size_t length = strlen(path);
++    if (length >= PATH_MAX) {
++        errno = ENAMETOOLONG;
++        return NULL;
++    }
++    char prefix[PATH_MAX];
++    memcpy(prefix, path, length + 1);
++    for (size_t i = 1; i <= length; ++i) {
++        if (i < length && prefix[i] != '/') continue;
++        prefix[i] = 0;
++        int fd;
++        do {
++            fd = open(prefix, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
++        } while (fd == -1 && errno == EINTR);
++        if (fd < 0 || close(fd) != 0) return NULL;
++        prefix[i] = '/';
++    }
++    memcpy(out, path, length + 1);
++    return out;
++}
++#define realpath ps5_save_realpath
++#endif
++
+@@ -208,0 +244,3 @@
++#ifdef __PROSPERO__
++        if (errno == ELOOP) return -1;
++#endif
