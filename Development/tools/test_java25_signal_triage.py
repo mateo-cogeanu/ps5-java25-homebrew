@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Run the actual stack-guard triage block with platform calls instrumented."""
 from pathlib import Path
+import argparse
 import subprocess
+parser=argparse.ArgumentParser()
+parser.add_argument('--major',choices=['17','25'],default='25')
+major=parser.parse_args().major
 ROOT=Path(__file__).resolve().parents[1]
-s=(ROOT/'.tools/java25/openjdk/src/hotspot/os_cpu/bsd_x86/os_bsd_x86.cpp').read_text()
+s=(ROOT/f'.tools/java{major}/openjdk/src/hotspot/os_cpu/bsd_x86/os_bsd_x86.cpp').read_text()
 a=s.index('    // Handle ALL stack overflow variations here');b=s.index('    if ((sig == SIGSEGV || sig == SIGBUS) && VM_Version::is_cpuinfo_segv_addr(pc))',a)
 block=s[a:b]
-w=ROOT/'build/java25/signal-triage-test';w.mkdir(parents=True,exist_ok=True)
+w=ROOT/f'build/java{major}/signal-triage-test';w.mkdir(parents=True,exist_ok=True)
 source=r'''
 #include <cassert>
 #include <cstdint>
