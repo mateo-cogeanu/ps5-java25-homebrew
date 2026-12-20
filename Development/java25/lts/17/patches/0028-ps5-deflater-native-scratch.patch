@@ -1,0 +1,60 @@
+diff --git a/src/java.base/share/native/libzip/Deflater.c b/src/java.base/share/native/libzip/Deflater.c
+--- a/src/java.base/share/native/libzip/Deflater.c
++++ b/src/java.base/share/native/libzip/Deflater.c
+@@ -38,0 +39,29 @@
++#include <string.h>
++
++#ifdef __PROSPERO__
++extern void *JVM_PS5AllocateNativeScratch(size_t size);
++extern void JVM_PS5ReleaseNativeScratch(void *buffer);
++
++static voidpf ps5_deflater_zalloc(voidpf opaque, uInt count, uInt size) {
++    (void)opaque;
++    if (size != 0 && (size_t)count > (size_t)-1 / size) {
++        return NULL;
++    }
++    size_t bytes = (size_t)count * size;
++    void *buffer = JVM_PS5AllocateNativeScratch(bytes);
++    if (buffer != NULL) {
++        memset(buffer, 0, bytes);
++    }
++    return buffer;
++}
++
++static void ps5_deflater_zfree(voidpf opaque, voidpf buffer) {
++    (void)opaque;
++    JVM_PS5ReleaseNativeScratch(buffer);
++}
++
++#define DEFLATER_RELEASE(buffer) ps5_deflater_zfree(NULL, buffer)
++#else
++#define DEFLATER_RELEASE(buffer) free(buffer)
++#endif
++
+@@ -44,0 +74,3 @@
++#ifdef __PROSPERO__
++    z_stream *strm = ps5_deflater_zalloc(NULL, 1, sizeof(z_stream));
++#else
+@@ -45,0 +78 @@
++#endif
+@@ -51,0 +85,4 @@
++#ifdef __PROSPERO__
++        strm->zalloc = ps5_deflater_zalloc;
++        strm->zfree = ps5_deflater_zfree;
++#endif
+@@ -59 +96 @@
+-            free(strm);
++            DEFLATER_RELEASE(strm);
+@@ -63 +100 @@
+-            free(strm);
++            DEFLATER_RELEASE(strm);
+@@ -72 +109 @@
+-            free(strm);
++            DEFLATER_RELEASE(strm);
+@@ -309,3 +346,3 @@
+-        free((z_stream *)jlong_to_ptr(addr));
+-    }
+-}
++        DEFLATER_RELEASE((z_stream *)jlong_to_ptr(addr));
++    }
++}
