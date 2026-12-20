@@ -24,6 +24,7 @@ def main():
     p.add_argument('--major', type=int, choices=(17, 21), default=17)
     p.add_argument('--probe-dir', type=Path, help='Explicit consumer startup source directory')
     p.add_argument('--extra-assets', type=Path, help='Explicit extra JAR directory, local test only')
+    p.add_argument('--imageio', action='store_true', help='Java 17 consumer probe only: headless raster and LCMS')
     p.add_argument('--management', action='store_true')
     p.add_argument('--library', action='append', default=[])
     p.add_argument('--link-object', action='append', type=Path, default=[])
@@ -72,6 +73,13 @@ def main():
     image_audit = json.loads((image.parent / 'image-audit.json').read_text())
     if image_audit['major'] != major or sha(image / 'lib/modules') != image_audit['classImageSha256']:
         raise ValueError('Unverified Java' + str(major) + ' class image')
+    if a.imageio:
+        if major != 17 or not a.probe_dir:
+            raise ValueError('ImageIO requires an explicit Java 17 consumer probe')
+        from java25_imageio import build as build_imageio
+        raster = build_imageio(major=major, output=work / 'imageio', llvm=llvm / 'bin', lld=a.lld.absolute())
+        for name in ('awt', 'lcms'):
+            a.library.append(f'{name}={raster}/lib{name}.o')
     resident = work / 'resident'
     subprocess.run([sys.executable, str(ROOT / 'tools/java_lts_resident.py'), '--llvm-home', str(llvm),
                     '--major', str(major), '--lld', str(a.lld.absolute()), '--output-dir', str(resident),
@@ -95,6 +103,13 @@ def main():
     shutil.copytree(source / 'src/java.base/share/legal', runtime / 'legal/java.base')
     # A local probe may be redistributed only with its source/license record.
     source_record = runtime / 'port-source'
+    if a.imageio:
+        for name in ('awt', 'lcms'):
+            shutil.copy2(raster / f'lib{name}.so', runtime / 'lib')
+        shutil.copytree(source / 'src/java.desktop/share/legal', runtime / 'legal/java.desktop', dirs_exist_ok=True)
+        source_record.mkdir()
+        shutil.copy2(raster / 'audit.json', source_record / 'imageio-audit.json')
+        shutil.copy2(ROOT / 'tools/java25_imageio.py', source_record)
     shutil.copytree(ROOT / 'java25/lts', source_record / 'lts')
     if a.probe_dir:
         shutil.copytree(probe, source_record / 'consumer-probe')
@@ -189,11 +204,11 @@ def main():
             if not all(bounds.values()) or int(bounds['start'][1], 16) >= int(bounds['end'][1], 16):
                 raise ValueError('Consumer constructor stage was empty or missing')
     verify_package(work, llvm, package, image, metadata, major=major, probe=probe,
-                   extra_objects=a.link_object, compiler_tls=a.compiler_tls)
+                   extra_objects=a.link_object, compiler_tls=a.compiler_tls, imageio=a.imageio)
 
 
 def verify_package(work, llvm, package, image, metadata, *, major=None, probe=None,
-                   extra_objects=(), compiler_tls=False):
+                   extra_objects=(), compiler_tls=False, imageio=False):
     major = major or { 'PPSA99876': 17, 'PPSA99877': 21 }[metadata['titleId']]
     probe = probe or ROOT / ('java25/lts/probe' if major == 17 else 'java25/lts/probe21')
     symbols = work / ('java' + str(major) + '-startup-' + metadata['contentVersion'].split('.')[-1] + '-symbols.elf')
@@ -223,6 +238,15 @@ def verify_package(work, llvm, package, image, metadata, *, major=None, probe=No
         if archive.testzip() is not None:
             raise ValueError('Test package CRC failure')
         included = json.loads(archive.read(metadata['titleId'] + '/sce_sys/param.json'))
+        if imageio:
+            for name in ('awt', 'lcms'):
+                library = f'lib{name}.so'
+                if archive.read(metadata['titleId'] + '/assets/java17/lib/' + library) != (work / 'imageio' / library).read_bytes():
+                    raise ValueError('Packaged raster library differs: ' + library)
+            for entry in ('Java_java_awt_Toolkit_initIDs', 'Java_sun_java2d_Disposer_initIDs',
+                          'Java_java_awt_image_Raster_initIDs', 'Java_sun_java2d_cmm_lcms_LCMS_initLCMS'):
+                if entry not in addresses:
+                    raise ValueError('Missing resident ImageIO symbol: ' + entry)
         if included != metadata:
             raise ValueError('Test package identity mismatch')
         if archive.read(metadata['titleId'] + '/assets/java' + str(major) + '/lib/modules') != (image / 'lib/modules').read_bytes():
