@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Actual JNI lstat with refused path metadata and genuine nofollow descriptor IO."""
 from pathlib import Path
+import argparse
 import subprocess
-r=Path(__file__).resolve().parents[1];w=r/'build/java25/lstat-test';w.mkdir(parents=True,exist_ok=True)
-s=(r/'.tools/java25/openjdk/src/java.base/unix/native/libnio/fs/UnixNativeDispatcher.c').read_text();a=s.index('JNIEXPORT void JNICALL\nJava_sun_nio_fs_UnixNativeDispatcher_lstat0');b=s.index('JNIEXPORT void JNICALL\nJava_sun_nio_fs_UnixNativeDispatcher_fstat0',a);actual=s[a:b].replace('jclass this','jclass klass')
+parser=argparse.ArgumentParser()
+parser.add_argument('--major',choices=['17','25'],default='25')
+major=parser.parse_args().major
+r=Path(__file__).resolve().parents[1];w=r/f'build/java{major}/lstat-test';w.mkdir(parents=True,exist_ok=True)
+s=(r/f'.tools/java{major}/openjdk/src/java.base/unix/native/libnio/fs/UnixNativeDispatcher.c').read_text();a=s.index('JNIEXPORT void JNICALL\nJava_sun_nio_fs_UnixNativeDispatcher_lstat0');b=s.index('JNIEXPORT void JNICALL\nJava_sun_nio_fs_UnixNativeDispatcher_fstat',a);actual=s[a:b].replace('jclass this','jclass klass')
 prefix=r'''
 #include <cassert>
 #include <cerrno>
@@ -56,4 +60,11 @@ int main(){
  puts("PASS: actual JNI lstat; real files/directories/FIFO, missing ENOENT, leaf and dangling symlink rejection, intermediate links, native lstat link metadata, EPERM-only fallback and descriptor cleanup/error preservation");
 }
 '''
+if major=='17':
+    prefix += """
+#define lstat64 lstat
+#define fstat64 fstat
+#define stat64 stat
+#define copy_stat64_attributes copy_stat_attributes
+"""
 p=w/'test.cpp';p.write_text(prefix+actual+checks);subprocess.run(['/usr/bin/clang++','-std=c++17','-O1','-g','-fsanitize=address,undefined',str(p),'-o',str(w/'test')],check=True);subprocess.run([str(w/'test')],check=True)
