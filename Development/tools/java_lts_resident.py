@@ -137,6 +137,8 @@ def main():
         text = subprocess.check_output([str(tool(llvm, 'llvm-nm')), '--defined-only', '--extern-only', str(merged)], text=True)
         renames = {symbol: 'lts_' + name + '_' + symbol for symbol in ('JNI_OnLoad', 'JNI_OnUnload')
                    if re.search(r'\b' + symbol + '$', text, re.M)}
+        if name == 'nio':
+            renames['realpath'] = 'lts_nio_realpath'
         if name == 'java':
             renames.update({n: 'lts_java_' + n for n in ('jio_snprintf', 'jio_fprintf')
                             if re.search(r'\b' + n + '$', text, re.M)})
@@ -147,6 +149,21 @@ def main():
         if args:
             subprocess.run([str(tool(llvm, 'llvm-objcopy')), *args, str(merged)], check=True)
         inputs[name] = {str(f.relative_to(build)): sha(f) for f in objects}
+        if name == 'nio':
+            source = ROOT / 'java25/lts/nio_realpath.c'
+            adapter = output / 'nio-realpath.o'
+            subprocess.run([tool(llvm, 'clang'), '-target', 'x86_64-sie-ps5', '-std=c11', '-O2',
+                            '-fvisibility-nodllstorageclass=default', '-isysroot', sdk,
+                            '-isystem', sdk / 'target/include', '-femulated-tls', '-fno-stack-protector',
+                            f'-DLTS_MAJOR="{a.major}"', '-c', source, '-o', adapter], check=True)
+            imports = subprocess.check_output([tool(llvm, 'llvm-nm'), '-u', merged], text=True)
+            if not re.search(r' U lts_nio_realpath$', imports, re.M):
+                raise ValueError('Missing LTS NIO canonical path import')
+            original = output / 'nio-dispatch.o'
+            merged.rename(original)
+            subprocess.run([a.lld.absolute(), '-r', original, adapter, '-o', merged], check=True)
+            for path in (source, source.with_name('ps5Realpath.h')):
+                inputs[name][str(path.relative_to(ROOT))] = sha(path)
         groups[name] = merged
     extra = []
     if a.management:
