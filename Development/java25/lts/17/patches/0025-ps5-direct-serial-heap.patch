@@ -1,0 +1,93 @@
+diff --git a/src/hotspot/os/bsd/os_bsd.cpp b/src/hotspot/os/bsd/os_bsd.cpp
+--- a/src/hotspot/os/bsd/os_bsd.cpp
++++ b/src/hotspot/os/bsd/os_bsd.cpp
+@@ -2118,2 +2118,70 @@
++#ifdef __PROSPERO__
++// A single Serial GC heap, reserved at startup and released as one unit.
++// VirtualSpace special reservations never remap subranges on expansion.
++extern "C" int sceKernelAllocateDirectMemory(int64_t, int64_t, size_t, size_t, int, int64_t*);
++extern "C" int sceKernelMapDirectMemory(void**, size_t, int, int, int64_t, size_t);
++extern "C" int sceKernelMunmap(void*, size_t);
++extern "C" int sceKernelReleaseDirectMemory(int64_t, size_t);
++static void* ps5_heap_base;
++static size_t ps5_heap_bytes;
++static int64_t ps5_heap_physical = -1;
++
++static bool ps5_release_heap_backing() {
++  int rc = sceKernelReleaseDirectMemory(ps5_heap_physical, ps5_heap_bytes);
++  if (rc != 0) {
++    ps5_lts_trace_number("HEAP: release failed=", rc);
++    return false;
++  }
++  ps5_heap_physical = -1;
++  ps5_heap_bytes = 0;
++  return true;
++}
++
++char* ps5_reserve_serial_heap(size_t bytes, size_t alignment) {
++  const size_t page = 16384;
++  if (alignment < page) alignment = page;
++  const uint64_t pool = sceKernelGetDirectMemorySize();
++  if (ps5_heap_bytes || !bytes || bytes > pool || pool > INT64_MAX ||
++      (alignment & (alignment - 1)) || bytes % alignment) return nullptr;
++  int64_t physical = -1;
++  int rc = sceKernelAllocateDirectMemory(0, (int64_t)pool, bytes, alignment, 12, &physical);
++  if (rc != 0) {
++    ps5_lts_trace_number("HEAP: allocation failed=", rc);
++    return nullptr;
++  }
++  ps5_heap_bytes = bytes;
++  ps5_heap_physical = physical;
++  void* address = (void*)(uintptr_t)0x1000000000ULL;
++  rc = sceKernelMapDirectMemory(&address, bytes, PROT_READ | PROT_WRITE, 0, physical, alignment);
++  if (rc != 0) {
++    ps5_lts_trace_number("HEAP: mapping failed=", rc);
++    ps5_release_heap_backing();
++    return nullptr;
++  }
++  if (!address || address == MAP_FAILED || (uintptr_t)address % alignment ||
++      (uintptr_t)address > UINTPTR_MAX - bytes) {
++    ps5_lts_trace("HEAP: invalid direct mapping");
++    if (sceKernelMunmap(address, bytes) == 0) ps5_release_heap_backing();
++    return nullptr;
++  }
++  ps5_heap_base = address;
++  ::memset(address, 0, bytes);
++  ps5_lts_trace_number("HEAP: direct serial bytes=", bytes);
++  return static_cast<char*>(address);
++}
++#endif
++
+ bool os::pd_release_memory_special(char* base, size_t bytes) {
++#ifdef __PROSPERO__
++  if (base && base == ps5_heap_base && bytes == ps5_heap_bytes) {
++    int rc = sceKernelMunmap(base, bytes);
++    if (rc != 0) {
++      ps5_lts_trace_number("HEAP: unmap failed=", rc);
++      return false;
++    }
++    ps5_heap_base = nullptr;
++    return ps5_release_heap_backing();
++  }
++  return false;
++#endif
+   fatal("os::release_memory_special should not be called on BSD.");
+diff --git a/src/hotspot/share/memory/virtualspace.cpp b/src/hotspot/share/memory/virtualspace.cpp
+--- a/src/hotspot/share/memory/virtualspace.cpp
++++ b/src/hotspot/share/memory/virtualspace.cpp
+@@ -642,1 +642,15 @@
++#ifdef __PROSPERO__
++  // Only the uncompressed Serial probe can accept an arbitrary direct address.
++  if (!UseCompressedOops && UseSerialGC && _fd_for_heap == -1 &&
++      size >= 512 * M && size <= 2 * G && page_size == (size_t)os::vm_page_size()) {
++    extern char* ps5_reserve_serial_heap(size_t, size_t);
++    char* direct = ps5_reserve_serial_heap(size, alignment);
++    if (direct != nullptr) {
++      initialize_members(direct, size, alignment, page_size, true, false);
++      MemTracker::record_virtual_memory_reserve_and_commit(direct, size, CALLER_PC, mtJavaHeap);
++      return;
++    }
++    ps5_lts_trace("HEAP: falling back to ordinary reservation");
++  }
++#endif
+   if (UseCompressedOops) {
