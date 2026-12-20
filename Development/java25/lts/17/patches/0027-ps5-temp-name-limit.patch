@@ -1,0 +1,16 @@
+diff --git a/src/java.base/unix/native/libjava/UnixFileSystem_md.c b/src/java.base/unix/native/libjava/UnixFileSystem_md.c
+--- a/src/java.base/unix/native/libjava/UnixFileSystem_md.c
++++ b/src/java.base/unix/native/libjava/UnixFileSystem_md.c
+@@ -522,2 +522,7 @@
+ {
++#ifdef __PROSPERO__
++    /* Use the JDK fallback for temporary names on the title mount. The
++     * target pathconf shim cannot reliably signal an unavailable limit. */
++    return (jlong)NAME_MAX;
++#else
+     jlong length = -1;
+@@ -527,2 +532,3 @@
+     return length != -1 ? length : (jlong)NAME_MAX;
+-}
++#endif
++}
