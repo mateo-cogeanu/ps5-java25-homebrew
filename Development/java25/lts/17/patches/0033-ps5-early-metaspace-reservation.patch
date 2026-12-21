@@ -1,0 +1,14 @@
+diff --git a/src/hotspot/share/memory/metaspace/virtualSpaceNode.cpp b/src/hotspot/share/memory/metaspace/virtualSpaceNode.cpp
+--- a/src/hotspot/share/memory/metaspace/virtualSpaceNode.cpp
++++ b/src/hotspot/share/memory/metaspace/virtualSpaceNode.cpp
+@@ -248 +248,9 @@
+-  ReservedSpace rs = ReservedSpace::reserve_metaspace_node(size, alignment);
++  // Reserve room for profiling before native allocations fragment the mapping
++  // space. Only the first node grows. Commit granules remain demand-driven.
++  size_t roots = (reserve_words_counter->get() == 0 &&
++                  word_size == chunklevel::MAX_CHUNK_WORD_SIZE) ? 8 : 1;
++  ReservedSpace rs = ReservedSpace::reserve_metaspace_node(size * roots, alignment);
++  while (!rs.is_reserved() && roots > 1) {
++    roots /= 2;
++    rs = ReservedSpace::reserve_metaspace_node(size * roots, alignment);
++  }
