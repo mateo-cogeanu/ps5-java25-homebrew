@@ -23,6 +23,9 @@
       "jvmVariant": "server",
       "console": "Not tested; platform services and consumer integration pending",
       "patchedFilesSha256": {
+        "src/hotspot/share/runtime/mutexLocker.cpp": "32d15cd1606d4c62464fbe5b399b1139072fb35f13ab65f11c77e06b1e5ac25b",
+        "src/hotspot/share/oops/methodData.cpp": "60a9c137268dae42d2f8394d4bacc2f463f832d1719b6cd2efe90a9099b6a8be",
+        "src/hotspot/share/oops/methodData.hpp": "0337298ab0d788d17c55da60013b1820ff31ef9617a00d6737ddeea668a0ca62",
         "src/java.base/share/native/libjava/NativeLibraries.c": "c306ab0eb379522d67e69c89fd547b8657bd0f6a3e6d795cc54116c4d49828ab",
         "make/autoconf/basic.m4": "f97b8e35e9e050c8080fbba878dd9f74430fcae53156a8397a49e14b606ea043",
         "make/autoconf/libraries.m4": "e78d03a62b8dc11f7bf9ceb0e0c5b957368ad2258f402bb771357c9b65ae68b8",

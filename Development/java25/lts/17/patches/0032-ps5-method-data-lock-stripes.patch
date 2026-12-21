@@ -1,0 +1,55 @@
+diff --git a/src/hotspot/share/oops/methodData.hpp b/src/hotspot/share/oops/methodData.hpp
+--- a/src/hotspot/share/oops/methodData.hpp
++++ b/src/hotspot/share/oops/methodData.hpp
+@@ -1957,0 +1958 @@
++#ifndef __PROSPERO__
+@@ -1958,0 +1960 @@
++#endif
+@@ -2477,0 +2480,4 @@
++#ifdef __PROSPERO__
++  static void initialize_extra_data_locks();
++  Mutex* extra_data_lock();
++#else
+@@ -2478,0 +2485 @@
++#endif
+diff --git a/src/hotspot/share/oops/methodData.cpp b/src/hotspot/share/oops/methodData.cpp
+--- a/src/hotspot/share/oops/methodData.cpp
++++ b/src/hotspot/share/oops/methodData.cpp
+@@ -1205,0 +1206,21 @@
++#ifdef __PROSPERO__
++namespace {
++constexpr size_t mdo_stripes = 64;
++PaddedMutex* mdo_locks[mdo_stripes];
++}
++
++void MethodData::initialize_extra_data_locks() {
++  for (size_t i = 0; i < mdo_stripes; ++i) {
++    mdo_locks[i] = new PaddedMutex(Mutex::leaf, "MDO extra data lock");
++  }
++}
++
++Mutex* MethodData::extra_data_lock() {
++  // MethodData stays at a stable metaspace address for its lifetime.
++  const uintptr_t bits = reinterpret_cast<uintptr_t>(this);
++  const size_t index = ((bits >> 3) ^ (bits >> 12)) % mdo_stripes;
++  assert(mdo_locks[index] != NULL, "initialize before profiling");
++  return mdo_locks[index];
++}
++#endif
++
+@@ -1208,0 +1230 @@
++#ifndef __PROSPERO__
+@@ -1209,0 +1232 @@
++#endif
+@@ -1451 +1474 @@
+-    MutexLocker ml(&_extra_data_lock);
++    MutexLocker ml(extra_data_lock());
+diff --git a/src/hotspot/share/runtime/mutexLocker.cpp b/src/hotspot/share/runtime/mutexLocker.cpp
+--- a/src/hotspot/share/runtime/mutexLocker.cpp
++++ b/src/hotspot/share/runtime/mutexLocker.cpp
+@@ -27,0 +28 @@
++#include "oops/methodData.hpp"
+@@ -210,0 +212,3 @@
++#ifdef __PROSPERO__
++  MethodData::initialize_extra_data_locks();
++#endif
