@@ -18,6 +18,10 @@ with tempfile.TemporaryDirectory() as tmp:
     # Map the save mount prefix to a disposable, real host directory.
     save = w/'download0'
     save.mkdir()
+    instances = w/'data/library/instances'
+    world = instances/'test/game/saves/New World (1)'
+    world.mkdir(parents=True)
+    (w/'data/library/instances-other').mkdir()
     canon = canon.replace('"/download0/", 11', '"'+str(save)+'/", '+str(len(str(save))+1))
     (w/'native.c').write_text(r'''
 #include <jni.h>
@@ -48,10 +52,13 @@ static int refused(const char*p,int mode){
 ''' + access + r'''
 #undef access
 static char* refused_realpath(const char*path,char*out){
- if(strstr(path,"/download0/")){errno=EPERM;return NULL;}
+ if(strstr(path,"/download0/")||strstr(path,"/data/library/")){errno=EPERM;return NULL;}
  return realpath(path,out);
 }
-''' + canon.replace('= realpath(path, out);','= refused_realpath(path, out);',1) + r'''
+#define realpath refused_realpath
+#include "nio_realpath.c"
+#undef realpath
+''' + canon.replace('= realpath(path, out);','= lts_file_realpath(path, out);',1) + r'''
 static jstring canonical(JNIEnv*e,jobject self,jstring name){
  const char*path=(*e)->GetStringUTFChars(e,name,NULL);
  char out[PATH_MAX];
@@ -79,6 +86,20 @@ class Test {
   System.load(args[0]);
   Path root=Path.of(args[1]);
   install();
+  Path world=Path.of(args[2]);
+  for(String name:new String[]{"DIM1/data/raids_end.dat","DIM-1/data/raids.dat"}) {
+   File file=world.resolve(name).toFile();
+   if(!file.getParentFile().mkdirs())throw new AssertionError("missing parent: "+name);
+   for(int i=1;i<=2;i++){
+    try(FileOutputStream stream=new FileOutputStream(file)){stream.write(i);}
+    if(!java.util.Arrays.equals(Files.readAllBytes(file.toPath()),new byte[]{(byte)i}))throw new AssertionError(name);
+   }
+  }
+  Path outside=Path.of(args[3]);
+  if(outside.resolve("missing/data").toFile().mkdirs())throw new AssertionError("sibling root accepted");
+  Path aliasDir=Files.createSymbolicLink(world.resolve("link"),outside);
+  if(aliasDir.resolve("missing/data").toFile().mkdirs()||Files.exists(outside.resolve("missing")))throw new AssertionError("followed link");
+
   for(String name:new String[]{"DIM1/data","DIM-1/data","stats"}) {
    File dir=root.resolve(name).toFile();
    if(!dir.mkdirs()||!dir.isDirectory()||dir.mkdirs())throw new AssertionError(dir);
@@ -99,6 +120,6 @@ class Test {
 }
 ''')
     cp=str(w)+':'+str(args.commons_io.resolve())
-    subprocess.run(['clang','-dynamiclib','-I'+str(jdk/'include'),'-I'+str(jdk/'include/darwin'),w/'native.c','-o',w/'native.dylib'],check=True)
+    subprocess.run(['clang','-dynamiclib','-I'+str(root/'java25/lts'),'-DLTS_MAJOR="17"','-DLTS_JAVA17_FILE_ROOTS',f'-DLTS_NIO_ROOTS="{instances}/"','-I'+str(jdk/'include'),'-I'+str(jdk/'include/darwin'),w/'native.c','-o',w/'native.dylib'],check=True)
     subprocess.run([jdk/'bin/javac','-cp',cp,w/'Test.java'],check=True)
-    subprocess.run([jdk/'bin/java','-ea','-cp',cp,'Test',w/'native.dylib',save],check=True)
+    subprocess.run([jdk/'bin/java','-ea','-cp',cp,'Test',w/'native.dylib',save,world,w/'data/library/instances-other'],check=True)

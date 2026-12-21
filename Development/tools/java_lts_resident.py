@@ -110,6 +110,9 @@ def main():
         if not re.fullmatch(r'/(?:download0|data)(?:/[a-zA-Z0-9_-]+)+', root):
             p.error('Invalid NIO storage directory')
     nio_flags = ['-DLTS_NIO_ROOTS=' + ','.join(json.dumps(path + '/') for path in a.nio_root)] if a.nio_root else []
+    file_roots = a.major == 17 and bool(a.nio_root)
+    if file_roots:
+        nio_flags.append('-DLTS_JAVA17_FILE_ROOTS')
     llvm = a.llvm_home.resolve()
     output = a.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -145,6 +148,8 @@ def main():
         if name == 'nio':
             renames['realpath'] = 'lts_nio_realpath'
         if name == 'java':
+            if file_roots:
+                renames['realpath'] = 'lts_file_realpath'
             renames.update({n: 'lts_java_' + n for n in ('jio_snprintf', 'jio_fprintf')
                             if re.search(r'\b' + n + '$', text, re.M)})
         sections = subprocess.check_output([str(tool(llvm, 'llvm-readelf')), '-SW', str(merged)], text=True)
