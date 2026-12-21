@@ -26,6 +26,7 @@ def main():
     p.add_argument('--extra-assets', type=Path, help='Explicit extra JAR directory, local test only')
     p.add_argument('--imageio', action='store_true', help='Java 17 consumer probe only: headless raster and LCMS')
     p.add_argument('--management', action='store_true')
+    p.add_argument('--nio-root', action='append', default=[], help='Explicit consumer storage directory for descriptor-based NIO canonicalization')
     p.add_argument('--library', action='append', default=[])
     p.add_argument('--link-object', action='append', type=Path, default=[])
     p.add_argument('--import-stub', action='append', type=Path, default=[])
@@ -84,6 +85,7 @@ def main():
     subprocess.run([sys.executable, str(ROOT / 'tools/java_lts_resident.py'), '--llvm-home', str(llvm),
                     '--major', str(major), '--lld', str(a.lld.absolute()), '--output-dir', str(resident),
                     *(['--management'] if a.management else []),
+                    *[value for root in a.nio_root for value in ('--nio-root', root)],
                     *[value for entry in a.library for value in ('--library', entry)]], cwd=ROOT, env=env, check=True)
     assets = work / 'assets'
     if assets.exists():

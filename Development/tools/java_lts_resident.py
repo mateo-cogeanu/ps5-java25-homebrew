@@ -103,8 +103,13 @@ def main():
     p.add_argument('--output-dir', required=True, type=Path)
     p.add_argument('--major', type=int, choices=(17, 21), default=17)
     p.add_argument('--management', action='store_true', help='Opt in to matching management/management_ext natives')
+    p.add_argument('--nio-root', action='append', default=[], help='Explicit consumer storage directory for descriptor-based NIO canonicalization')
     p.add_argument('--library', action='append', default=[], help='Explicit resident name=object; consumer owns ABI')
     a = p.parse_args()
+    for root in a.nio_root:
+        if not re.fullmatch(r'/(?:download0|data)(?:/[a-zA-Z0-9_-]+)+', root):
+            p.error('Invalid NIO storage directory')
+    nio_flags = ['-DLTS_NIO_ROOTS=' + ','.join(json.dumps(path + '/') for path in a.nio_root)] if a.nio_root else []
     llvm = a.llvm_home.resolve()
     output = a.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -155,7 +160,7 @@ def main():
             subprocess.run([tool(llvm, 'clang'), '-target', 'x86_64-sie-ps5', '-std=c11', '-O2',
                             '-fvisibility-nodllstorageclass=default', '-isysroot', sdk,
                             '-isystem', sdk / 'target/include', '-femulated-tls', '-fno-stack-protector',
-                            f'-DLTS_MAJOR="{a.major}"', '-c', source, '-o', adapter], check=True)
+                            f'-DLTS_MAJOR="{a.major}"', *nio_flags, '-c', source, '-o', adapter], check=True)
             imports = subprocess.check_output([tool(llvm, 'llvm-nm'), '-u', merged], text=True)
             if not re.search(r' U lts_nio_realpath$', imports, re.M):
                 raise ValueError('Missing LTS NIO canonical path import')
@@ -213,7 +218,7 @@ def main():
                     '-femulated-tls', '-fno-stack-protector', '-fno-plt', '-fno-exceptions', '-fno-rtti',
                     '-c', str(source), '-o', str(obj)], check=True)
     (output / 'link-inputs.json').write_text(json.dumps([str(p) for p in groups.values()] + [str(obj)], indent=2) + '\n')
-    (output / 'audit.json').write_text(json.dumps({'major': a.major, 'groupObjectsSha256': {n: sha(p) for n, p in groups.items()},
+    (output / 'audit.json').write_text(json.dumps({'major': a.major, 'nioRoots': a.nio_root, 'groupObjectsSha256': {n: sha(p) for n, p in groups.items()},
         'inputObjectsSha256': inputs, 'registrySourceSha256': sha(source), 'registryObjectSha256': sha(obj),
         'console': 'NOT RUN', 'scope': 'Matched' + str(a.major) + ' core groups only; no arbitrary ELF loading or Java25 registry replacement'}, indent=2) + '\n')
     print('Built matched Java' + str(a.major) + ' resident core objects and generated exact-export lookup')
