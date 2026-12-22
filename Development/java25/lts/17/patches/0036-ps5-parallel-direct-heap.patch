@@ -1,0 +1,26 @@
+diff --git a/src/hotspot/os/bsd/os_bsd.cpp b/src/hotspot/os/bsd/os_bsd.cpp
+--- a/src/hotspot/os/bsd/os_bsd.cpp
++++ b/src/hotspot/os/bsd/os_bsd.cpp
+@@ -2119 +2119 @@
+-// A single Serial GC heap, reserved at startup and released as one unit.
++// A single Serial or Parallel GC heap, reserved at startup and released as one unit.
+@@ -2140 +2140 @@
+-char* ps5_reserve_serial_heap(size_t bytes, size_t alignment) {
++char* ps5_reserve_direct_heap(size_t bytes, size_t alignment) {
+@@ -2169 +2169 @@
+-  ps5_lts_trace_number("HEAP: direct serial bytes=", bytes);
++  ps5_lts_trace_number("HEAP: direct Java heap bytes=", bytes);
+diff --git a/src/hotspot/share/memory/virtualspace.cpp b/src/hotspot/share/memory/virtualspace.cpp
+--- a/src/hotspot/share/memory/virtualspace.cpp
++++ b/src/hotspot/share/memory/virtualspace.cpp
+@@ -643,2 +643,3 @@
+-  // Only the uncompressed Serial probe can accept an arbitrary direct address.
+-  if (!UseCompressedOops && UseSerialGC && _fd_for_heap == -1 &&
++  // Both collectors preserve the special mapping when splitting the heap.
++  // Uncompressed references permit an arbitrary aligned direct address.
++  if (!UseCompressedOops && (UseSerialGC || UseParallelGC) && _fd_for_heap == -1 &&
+@@ -646,2 +647,2 @@
+-    extern char* ps5_reserve_serial_heap(size_t, size_t);
+-    char* direct = ps5_reserve_serial_heap(size, alignment);
++    extern char* ps5_reserve_direct_heap(size_t, size_t);
++    char* direct = ps5_reserve_direct_heap(size, alignment);
