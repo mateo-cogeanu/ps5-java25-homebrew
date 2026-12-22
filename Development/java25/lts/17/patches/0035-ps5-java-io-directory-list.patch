@@ -1,0 +1,51 @@
+diff --git a/src/java.base/unix/native/libjava/UnixFileSystem_md.c b/src/java.base/unix/native/libjava/UnixFileSystem_md.c
+--- a/src/java.base/unix/native/libjava/UnixFileSystem_md.c
++++ b/src/java.base/unix/native/libjava/UnixFileSystem_md.c
+@@ -43,0 +44,3 @@
++#ifdef __PROSPERO__
++#include "../libnio/fs/ps5LtsDirectory.h"
++#endif
+@@ -328,0 +332,4 @@
++#ifdef __PROSPERO__
++    Ps5Directory *dir = NULL;
++    const char *entry;
++#else
+@@ -330,0 +338 @@
++#endif
+@@ -338,0 +347,3 @@
++#ifdef __PROSPERO__
++        dir = ps5_directory_open(path);
++#else
+@@ -339,0 +351 @@
++#endif
+@@ -349,0 +362,3 @@
++#ifdef __PROSPERO__
++    while ((entry = ps5_directory_read(dir)) != NULL) {
++#else
+@@ -350,0 +366,2 @@
++        const char *entry = ptr->d_name;
++#endif
+@@ -352 +369 @@
+-        if (!strcmp(ptr->d_name, ".") || !strcmp(ptr->d_name, ".."))
++        if (!strcmp(entry, ".") || !strcmp(entry, ".."))
+@@ -362,3 +379,3 @@
+-        name = newStringPlatform(env, ptr->d_name);
+-#else
+-        name = JNU_NewStringPlatform(env, ptr->d_name);
++        name = newStringPlatform(env, entry);
++#else
++        name = JNU_NewStringPlatform(env, entry);
+@@ -369,0 +387,5 @@
++#ifdef __PROSPERO__
++    /* Do not return an incomplete world list after a directory read error. */
++    if (dir->failure) goto error;
++    if (ps5_directory_close(dir) != 0) return NULL;
++#else
+@@ -370,0 +393 @@
++#endif
+@@ -385,0 +409,3 @@
++#ifdef __PROSPERO__
++    ps5_directory_close(dir);
++#else
+@@ -386,0 +413 @@
++#endif
